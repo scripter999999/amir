@@ -1,0 +1,649 @@
+-- Services
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local StarterGui = game:GetService("StarterGui")
+local HttpService = game:GetService("HttpService")
+local Lighting = game:GetService("Lighting")
+
+-- Load Rayfield Library
+local Rayfield = loadstring(game:HttpGet('https://sirius.menu/rayfield'))()
+
+-- Create Window
+local Window = Rayfield:CreateWindow({
+   Name = "wiercipieta Reach",
+   Icon = "target", -- Lucide target icon
+   LoadingTitle = "wiercipieta Reach System",
+   LoadingSubtitle = "BEST WAY TO WIN",
+   Theme = "Default",
+   ToggleUIKeybind = "K",
+   ConfigurationSaving = {
+      Enabled = true,
+      FolderName = "wiercipieta",
+      FileName = "ReachSettings"
+   },
+   Discord = {
+      Enabled = false,
+      Invite = "noinvitelink",
+      RememberJoins = true
+   },
+   KeySystem = false,
+})
+
+-- LocalPlayer and Character
+local LocalPlayer = Players.LocalPlayer
+local Character = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+local HRP = Character:WaitForChild("HumanoidRootPart")
+
+-- Ball detection
+local BallsFolder = Workspace:FindFirstChild("Balls", true)
+local NO_FOLDER = false
+local _BALLS = {}
+if not BallsFolder then
+    NO_FOLDER = true
+    for _, child in pairs(Workspace:GetChildren()) do
+        if child.Name == "fakeBaIlExpIoiter" or child.Name == "fakeBall" or child.Name == "MPS" or child.Name == "TPS" or child.Name == "CSF" or child.Name == "VFL" or child.Name == "lￃﾌￂﾸￃﾌ￢ﾀﾝￃﾌￂﾼilￃﾌￂﾷￃﾌ￢ﾀﾦￃﾍￅﾽiￃﾌￂﾴￃﾍￋﾜￃﾌￂﾰiIￃﾌￂﾷￃﾍ￢ﾀﾞￃﾌ￢ﾄﾢilￃﾌￂﾶￃﾍ￢ﾀﾞￃﾌￂﾼilￃﾌￂﾴￃﾌ￢ﾀﾢￃﾌￋﾜIￃﾌￂﾵￃﾌￆﾒￃﾌￂﾹiￃﾌￂﾴￃﾌￅﾒￃﾌￂﾨ" then
+            table.insert(_BALLS, child)
+        end
+    end
+end
+
+-- Goal Net Parts
+local GoalNetParts = {
+    "workspace.WorkspaceStadiumMap2.Team2.Union2",
+    "workspace.WorkspaceStadiumMap2.Team2.Union3",
+    "workspace.WorkspaceStadiumMap2.Team2.Union4",
+    "workspace.WorkspaceStadiumMap2.Team2.Union5",
+    "workspace.WorkspaceStadiumMap2.Team2.Union",
+    "workspace.WorkspaceStadiumMap2.Team1.Union2",
+    "workspace.WorkspaceStadiumMap2.Team1.Union3",
+    "workspace.WorkspaceStadiumMap2.Team1.Union4",
+    "workspace.WorkspaceStadiumMap2.Team1.Union5",
+    "workspace.WorkspaceStadiumMap2.Team1.Union"
+}
+
+local NetParts = {}
+local function initializeNetParts()
+    NetParts = {}
+    for _, path in ipairs(GoalNetParts) do
+        local part = Workspace
+        for _, name in ipairs(string.split(path, ".")) do
+            if name ~= "workspace" then
+                part = part:FindFirstChild(name)
+                if not part then break end
+            end
+        end
+        if part and part:IsA("Part") then
+            table.insert(NetParts, part)
+        end
+    end
+end
+
+initializeNetParts()
+
+-- Create two boxes: one for visuals, one for collision
+local function createReachBox(name, color, isVisual)
+    local box = Instance.new("Part")
+    box.Name = name
+    box.Size = Vector3.new(10, 10, 10)
+    box.CFrame = CFrame.new(math.huge, math.huge, math.huge)
+    box.Anchored = true
+    box.CanCollide = false
+    box.CanTouch = isVisual -- Only visual box can touch
+    box.CanQuery = false
+    box.Massless = true
+    box.Transparency = isVisual and 0.9 or 1
+    box.Color = color
+    box.Parent = Workspace
+    box.AncestryChanged:Connect(function(_, parent)
+        if not parent then
+            box.Parent = Workspace
+        end
+    end)
+    return box
+end
+
+local VisualBox = createReachBox("VisualReachBox", Color3.fromRGB(255, 0, 0), true)
+local CollisionBox = createReachBox("CollisionReachBox", Color3.fromRGB(255, 0, 0), false)
+
+-- Control variables
+local DribbleSettings = { 
+    isEnabled = true, 
+    reachX = 10, 
+    reachY = 10, 
+    reachZ = 10, 
+    offsetX = 0, 
+    offsetY = 0, 
+    offsetZ = 0, 
+    transparency = 0.9, 
+    visible = true,
+    avoidNets = true,
+    minSizeNearNet = 2,
+    netProximityRange = 20
+}
+
+-- Save and load settings
+local function saveSettings()
+    local data = {
+        Dribble = DribbleSettings
+    }
+    local json = HttpService:JSONEncode(data)
+    if writefile then
+        writefile("wiercipieta_reach_settings.json", json)
+    end
+end
+
+local function loadSettings()
+    if isfile and isfile("wiercipieta_reach_settings.json") and readfile then
+        local json = readfile("wiercipieta_reach_settings.json")
+        local data = HttpService:JSONDecode(json)
+        DribbleSettings = data.Dribble or DribbleSettings
+        DribbleSettings.offsetX = DribbleSettings.offsetX or 0
+        DribbleSettings.avoidNets = DribbleSettings.avoidNets ~= nil and DribbleSettings.avoidNets or true
+        DribbleSettings.minSizeNearNet = DribbleSettings.minSizeNearNet or 2
+        DribbleSettings.netProximityRange = DribbleSettings.netProximityRange or 20
+    end
+end
+
+loadSettings()
+
+-- Function to check if position is inside net part
+local function isPositionInsideNet(position)
+    for _, netPart in ipairs(NetParts) do
+        if netPart and netPart:IsA("Part") then
+            local netCFrame = netPart.CFrame
+            local netSize = netPart.Size
+            local relativePosition = netCFrame:PointToObjectSpace(position)
+            
+            -- Check if position is within the net part's bounds
+            if math.abs(relativePosition.X) <= netSize.X/2 and
+               math.abs(relativePosition.Y) <= netSize.Y/2 and
+               math.abs(relativePosition.Z) <= netSize.Z/2 then
+                return true, netPart
+            end
+        end
+    end
+    return false, nil
+end
+
+-- Function to get distance to nearest net part
+local function getDistanceToNearestNet(position)
+    local minDistance = math.huge
+    for _, netPart in ipairs(NetParts) do
+        if netPart and netPart:IsA("Part") then
+            local distance = (position - netPart.Position).Magnitude
+            if distance < minDistance then
+                minDistance = distance
+            end
+        end
+    end
+    return minDistance
+end
+
+-- Function to calculate adjusted size based on net proximity
+local function calculateAdjustedSize(baseSize, distanceToNet, proximityRange, minSize)
+    if distanceToNet >= proximityRange then
+        return baseSize
+    end
+    
+    -- Linear interpolation from baseSize to minSize as distance decreases
+    local t = distanceToNet / proximityRange
+    return baseSize * t + minSize * (1 - t)
+end
+
+-- Function to find safe position avoiding nets
+local function findSafePosition(desiredPosition, boxSize)
+    if not DribbleSettings.avoidNets then
+        return desiredPosition
+    end
+    
+    local safePosition = desiredPosition
+    local isInsideNet, netPart = isPositionInsideNet(desiredPosition)
+    
+    if isInsideNet and netPart then
+        -- Move box outside the net part
+        local netCFrame = netPart.CFrame
+        local netSize = netPart.Size
+        local relativePosition = netCFrame:PointToObjectSpace(desiredPosition)
+        
+        -- Find the closest face to push out from
+        local pushDirection = Vector3.new(0, 0, 0)
+        local absX = math.abs(relativePosition.X)
+        local absY = math.abs(relativePosition.Y)
+        local absZ = math.abs(relativePosition.Z)
+        
+        if absX > absY and absX > absZ then
+            pushDirection = Vector3.new(relativePosition.X > 0 and 1 or -1, 0, 0)
+        elseif absY > absX and absY > absZ then
+            pushDirection = Vector3.new(0, relativePosition.Y > 0 and 1 or -1, 0)
+        else
+            pushDirection = Vector3.new(0, 0, relativePosition.Z > 0 and 1 or -1)
+        end
+        
+        -- Calculate required displacement to get outside
+        local requiredDisplacement = Vector3.new(
+            pushDirection.X ~= 0 and (netSize.X/2 - absX + boxSize.X/2) * pushDirection.X or 0,
+            pushDirection.Y ~= 0 and (netSize.Y/2 - absY + boxSize.Y/2) * pushDirection.Y or 0,
+            pushDirection.Z ~= 0 and (netSize.Z/2 - absZ + boxSize.Z/2) * pushDirection.Z or 0
+        )
+        
+        -- Convert back to world space
+        safePosition = desiredPosition + netCFrame:VectorToWorldSpace(requiredDisplacement)
+    end
+    
+    return safePosition
+end
+
+-- Update reach box properties
+local function updateReachBoxes(visualBox, collisionBox, settings)
+    if not visualBox or not collisionBox then return end
+    
+    local baseSize = Vector3.new(settings.reachX, settings.reachY, settings.reachZ)
+    local finalSize = baseSize
+    local desiredPosition = HRP and HRP.CFrame * CFrame.new(settings.offsetX, settings.offsetY, settings.offsetZ) or CFrame.new(math.huge, math.huge, math.huge)
+    
+    -- Adjust size based on net proximity if enabled
+    if settings.avoidNets and HRP then
+        local distanceToNet = getDistanceToNearestNet(HRP.Position)
+        if distanceToNet < settings.netProximityRange then
+            local adjustedX = calculateAdjustedSize(settings.reachX, distanceToNet, settings.netProximityRange, settings.minSizeNearNet)
+            local adjustedY = calculateAdjustedSize(settings.reachY, distanceToNet, settings.netProximityRange, settings.minSizeNearNet)
+            local adjustedZ = calculateAdjustedSize(settings.reachZ, distanceToNet, settings.netProximityRange, settings.minSizeNearNet)
+            finalSize = Vector3.new(adjustedX, adjustedY, adjustedZ)
+        end
+    end
+    
+    -- Ensure box doesn't go through nets
+    local finalPosition = desiredPosition.Position
+    if settings.avoidNets then
+        finalPosition = findSafePosition(desiredPosition.Position, finalSize)
+    end
+    
+    -- Update visual box (what you see)
+    visualBox.Size = finalSize
+    visualBox.Transparency = settings.visible and settings.transparency or 1
+    if settings.visible then
+        visualBox.CFrame = CFrame.new(finalPosition)
+        visualBox.Color = Color3.fromRGB(255, 0, 0)
+    else
+        visualBox.CFrame = CFrame.new(math.huge, math.huge, math.huge)
+    end
+    
+    -- Update collision box (actual reach area) - only if enabled
+    if settings.isEnabled then
+        collisionBox.Size = finalSize
+        collisionBox.CFrame = CFrame.new(finalPosition)
+        collisionBox.Transparency = 1
+    else
+        -- When disabled, move collision box far away
+        collisionBox.CFrame = CFrame.new(math.huge, math.huge, math.huge)
+        collisionBox.Size = Vector3.new(1, 1, 1) -- Minimal size when disabled
+    end
+end
+
+-- Main loop for ball interaction
+local heartbeatConnection
+local function startHeartbeat()
+    if heartbeatConnection then
+        heartbeatConnection:Disconnect()
+    end
+    heartbeatConnection = RunService.Heartbeat:Connect(function()
+        local settings = DribbleSettings
+        
+        -- Update box positions and sizes
+        updateReachBoxes(VisualBox, CollisionBox, settings)
+        
+        -- Only check for ball collisions if reach is enabled
+        if settings.isEnabled and HRP and Character then
+            local overlapParams = OverlapParams.new()
+            overlapParams.FilterType = Enum.RaycastFilterType.Include
+            overlapParams.FilterDescendantsInstances = NO_FOLDER and {_BALLS} or {BallsFolder}
+            
+            local touchingBalls = Workspace:GetPartsInPart(CollisionBox, overlapParams)
+            table.sort(touchingBalls, function(a, b)
+                return (a.Position - HRP.Position).Magnitude < (b.Position - HRP.Position).Magnitude
+            end)
+            
+            if #touchingBalls > 0 then
+                local ball = touchingBalls[1]
+                for _, limb in pairs(Character:GetChildren()) do
+                    if limb:IsA("Part") then
+                        pcall(function()
+                            firetouchinterest(limb, ball, 0)
+                            firetouchinterest(limb, ball, 1)
+                        end)
+                    end
+                end
+            end
+        end
+    end)
+end
+
+-- Handle ball additions/removals if NO_FOLDER
+if NO_FOLDER then
+    Workspace.ChildAdded:Connect(function(child)
+        if child.Name == "fakeBaIlExpIoiter" or child.Name == "fakeBall" or child.Name == "MPS" or child.Name == "TPS" or child.Name == "CSF" or child.Name == "VFL" or child.Name == "lￃﾌￂﾸￃﾌ￢ﾀﾝￃﾌￂﾼilￃﾌￂﾷￃﾌ￢ﾀﾦￃﾍￅﾽiￃﾌￂﾴￃﾍￋﾜￃﾌￂﾰiIￃﾌￂﾷￃﾍ￢ﾀﾞￃﾌ￢ﾄﾢilￃﾌￂﾶￃﾍ￢ﾀﾞￃﾌￂﾼilￃﾌￂﾴￃﾌ￢ﾀﾢￃﾌￋﾜIￃﾌￂﾵￃﾌￆﾒￃﾌￂﾹiￃﾌￂﾴￃﾌￅﾒￃﾌￂﾨ" then
+            table.insert(_BALLS, child)
+        end
+    end)
+    Workspace.ChildRemoved:Connect(function(child)
+        for i, ball in pairs(_BALLS) do
+            if ball == child then
+                table.remove(_BALLS, i)
+                break
+            end
+        end
+    end)
+end
+
+-- Handle CharacterAdded
+LocalPlayer.CharacterAdded:Connect(function(newCharacter)
+    Character = newCharacter
+    HRP = Character:WaitForChild("HumanoidRootPart")
+    if not VisualBox then
+        VisualBox = createReachBox("VisualReachBox", Color3.fromRGB(255, 0, 0), true)
+    end
+    if not CollisionBox then
+        CollisionBox = createReachBox("CollisionReachBox", Color3.fromRGB(255, 0, 0), false)
+    end
+    updateReachBoxes(VisualBox, CollisionBox, DribbleSettings)
+    if DribbleSettings.isEnabled then
+        startHeartbeat()
+    end
+end)
+
+-- Reinitialize net parts when workspace loads
+Workspace.DescendantAdded:Connect(function(descendant)
+    if string.find(descendant.Name, "Union") and (string.find(descendant:GetFullName(), "Team1") or string.find(descendant:GetFullName(), "Team2")) then
+        wait(2) -- Wait a bit for all parts to load
+        initializeNetParts()
+    end
+end)
+
+-- Initial setup
+if not VisualBox then
+    VisualBox = createReachBox("VisualReachBox", Color3.fromRGB(255, 0, 0), true)
+end
+if not CollisionBox then
+    CollisionBox = createReachBox("CollisionReachBox", Color3.fromRGB(255, 0, 0), false)
+end
+updateReachBoxes(VisualBox, CollisionBox, DribbleSettings)
+if DribbleSettings.isEnabled then
+    startHeartbeat()
+end
+
+-- Create Main Tab
+local MainTab = Window:CreateTab("Reach Settings", "target")
+
+-- Create Section for Dribble Settings
+local DribbleSection = MainTab:CreateSection("Dribble Reach Settings")
+
+-- Enable/Disable Toggle
+local EnableToggle = MainTab:CreateToggle({
+    Name = "Enable Dribble Reach",
+    CurrentValue = DribbleSettings.isEnabled,
+    Flag = "EnableDribble",
+    Callback = function(Value)
+        DribbleSettings.isEnabled = Value
+        updateReachBoxes(VisualBox, CollisionBox, DribbleSettings)
+        if Value then
+            startHeartbeat()
+        else
+            if heartbeatConnection then
+                heartbeatConnection:Disconnect()
+            end
+        end
+        saveSettings()
+    end,
+})
+
+-- Visibility Toggle
+local VisibilityToggle = MainTab:CreateToggle({
+    Name = "Box Visible",
+    CurrentValue = DribbleSettings.visible,
+    Flag = "BoxVisible",
+    Callback = function(Value)
+        DribbleSettings.visible = Value
+        updateReachBoxes(VisualBox, CollisionBox, DribbleSettings)
+        saveSettings()
+    end,
+})
+
+-- Avoid Nets Toggle
+local AvoidNetsToggle = MainTab:CreateToggle({
+    Name = "Avoid Goal Nets",
+    CurrentValue = DribbleSettings.avoidNets,
+    Flag = "AvoidNets",
+    Callback = function(Value)
+        DribbleSettings.avoidNets = Value
+        updateReachBoxes(VisualBox, CollisionBox, DribbleSettings)
+        saveSettings()
+    end,
+})
+
+-- Reach Size Sliders
+local ReachXSlider = MainTab:CreateSlider({
+    Name = "Reach X Size",
+    Range = {0, 25},
+    Increment = 1,
+    Suffix = "studs",
+    CurrentValue = DribbleSettings.reachX,
+    Flag = "ReachX",
+    Callback = function(Value)
+        DribbleSettings.reachX = Value
+        updateReachBoxes(VisualBox, CollisionBox, DribbleSettings)
+        saveSettings()
+    end,
+})
+
+local ReachYSlider = MainTab:CreateSlider({
+    Name = "Reach Y Size",
+    Range = {0, 25},
+    Increment = 1,
+    Suffix = "studs",
+    CurrentValue = DribbleSettings.reachY,
+    Flag = "ReachY",
+    Callback = function(Value)
+        DribbleSettings.reachY = Value
+        updateReachBoxes(VisualBox, CollisionBox, DribbleSettings)
+        saveSettings()
+    end,
+})
+
+local ReachZSlider = MainTab:CreateSlider({
+    Name = "Reach Z Size",
+    Range = {0, 25},
+    Increment = 1,
+    Suffix = "studs",
+    CurrentValue = DribbleSettings.reachZ,
+    Flag = "ReachZ",
+    Callback = function(Value)
+        DribbleSettings.reachZ = Value
+        updateReachBoxes(VisualBox, CollisionBox, DribbleSettings)
+        saveSettings()
+    end,
+})
+
+-- Offset Sliders
+local OffsetXSlider = MainTab:CreateSlider({
+    Name = "Offset X",
+    Range = {-10, 10},
+    Increment = 0.5,
+    Suffix = "studs",
+    CurrentValue = DribbleSettings.offsetX,
+    Flag = "OffsetX",
+    Callback = function(Value)
+        DribbleSettings.offsetX = Value
+        updateReachBoxes(VisualBox, CollisionBox, DribbleSettings)
+        saveSettings()
+    end,
+})
+
+local OffsetYSlider = MainTab:CreateSlider({
+    Name = "Offset Y",
+    Range = {-10, 10},
+    Increment = 0.5,
+    Suffix = "studs",
+    CurrentValue = DribbleSettings.offsetY,
+    Flag = "OffsetY",
+    Callback = function(Value)
+        DribbleSettings.offsetY = Value
+        updateReachBoxes(VisualBox, CollisionBox, DribbleSettings)
+        saveSettings()
+    end,
+})
+
+local OffsetZSlider = MainTab:CreateSlider({
+    Name = "Offset Z",
+    Range = {-10, 10},
+    Increment = 0.5,
+    Suffix = "studs",
+    CurrentValue = DribbleSettings.offsetZ,
+    Flag = "OffsetZ",
+    Callback = function(Value)
+        DribbleSettings.offsetZ = Value
+        updateReachBoxes(VisualBox, CollisionBox, DribbleSettings)
+        saveSettings()
+    end,
+})
+
+-- Net Proximity Settings
+local MinSizeSlider = MainTab:CreateSlider({
+    Name = "Min Size Near Net",
+    Range = {1, 10},
+    Increment = 0.5,
+    Suffix = "studs",
+    CurrentValue = DribbleSettings.minSizeNearNet,
+    Flag = "MinSizeNearNet",
+    Callback = function(Value)
+        DribbleSettings.minSizeNearNet = Value
+        updateReachBoxes(VisualBox, CollisionBox, DribbleSettings)
+        saveSettings()
+    end,
+})
+
+local ProximityRangeSlider = MainTab:CreateSlider({
+    Name = "Net Proximity Range",
+    Range = {5, 50},
+    Increment = 1,
+    Suffix = "studs",
+    CurrentValue = DribbleSettings.netProximityRange,
+    Flag = "ProximityRange",
+    Callback = function(Value)
+        DribbleSettings.netProximityRange = Value
+        updateReachBoxes(VisualBox, CollisionBox, DribbleSettings)
+        saveSettings()
+    end,
+})
+
+-- Transparency Slider
+local TransparencySlider = MainTab:CreateSlider({
+    Name = "Box Transparency",
+    Range = {0, 1},
+    Increment = 0.1,
+    Suffix = "",
+    CurrentValue = DribbleSettings.transparency,
+    Flag = "Transparency",
+    Callback = function(Value)
+        DribbleSettings.transparency = Value
+        updateReachBoxes(VisualBox, CollisionBox, DribbleSettings)
+        saveSettings()
+    end,
+})
+
+-- Create Info Tab
+local InfoTab = Window:CreateTab("Information", "info")
+
+-- Info Section
+local InfoSection = InfoTab:CreateSection("About wiercipieta Reach")
+
+-- Info Paragraph
+local InfoParagraph = InfoTab:CreateParagraph({
+    Title = "wiercipieta Reach System",
+    Content = "BEST WAY TO WIN\n\nThis script provides enhanced reach capabilities for ball games. The reach box will automatically interact with nearby balls when enabled. Now with smart net avoidance!"
+})
+
+-- Instructions Section
+local InstructionsSection = InfoTab:CreateSection("Instructions")
+
+local InstructionsParagraph = InfoTab:CreateParagraph({
+    Title = "How to Use",
+    Content = "1. Enable the reach system using the toggle\n2. Adjust the reach size to your preference\n3. Set offsets to position the box correctly\n4. Enable net avoidance to prevent clipping through goals\n5. The box will automatically shrink near nets\n6. Toggle visibility to see/hide the reach box\n7. Press K to hide/show the interface"
+})
+
+-- Credits Tab
+local CreditsTab = Window:CreateTab("Credits", "heart")
+
+local CreditsParagraph = CreditsTab:CreateParagraph({
+    Title = "Credits",
+    Content = "wiercipieta Reach System\n\nBuilt with Rayfield UI Library\nBEST WAY TO WIN\n\nSmart Net Avoidance System"
+})
+
+-- Create a button to reset settings
+local ResetButton = MainTab:CreateButton({
+    Name = "Reset to Default Settings",
+    Callback = function()
+        DribbleSettings = {
+            isEnabled = true,
+            reachX = 10,
+            reachY = 10,
+            reachZ = 10,
+            offsetX = 0,
+            offsetY = 0,
+            offsetZ = 0,
+            transparency = 0.9,
+            visible = true,
+            avoidNets = true,
+            minSizeNearNet = 2,
+            netProximityRange = 20
+        }
+        
+        -- Update all UI elements
+        EnableToggle:Set(DribbleSettings.isEnabled)
+        VisibilityToggle:Set(DribbleSettings.visible)
+        AvoidNetsToggle:Set(DribbleSettings.avoidNets)
+        ReachXSlider:Set(DribbleSettings.reachX)
+        ReachYSlider:Set(DribbleSettings.reachY)
+        ReachZSlider:Set(DribbleSettings.reachZ)
+        OffsetXSlider:Set(DribbleSettings.offsetX)
+        OffsetYSlider:Set(DribbleSettings.offsetY)
+        OffsetZSlider:Set(DribbleSettings.offsetZ)
+        MinSizeSlider:Set(DribbleSettings.minSizeNearNet)
+        ProximityRangeSlider:Set(DribbleSettings.netProximityRange)
+        TransparencySlider:Set(DribbleSettings.transparency)
+        
+        updateReachBoxes(VisualBox, CollisionBox, DribbleSettings)
+        if DribbleSettings.isEnabled then
+            startHeartbeat()
+        else
+            if heartbeatConnection then
+                heartbeatConnection:Disconnect()
+            end
+        end
+        saveSettings()
+        
+        Rayfield:Notify({
+            Title = "Settings Reset",
+            Content = "All settings have been reset to default values.",
+            Duration = 3,
+            Image = "check-circle",
+        })
+    end,
+})
+
+-- Send notification when loaded
+wait(1)
+Rayfield:Notify({
+    Title = "wiercipieta Reach Loaded",
+    Content = "Best way to win! Press K to toggle UI. Net avoidance enabled.",
+    Duration = 5,
+    Image = "target",
+})
+
+-- Final initialization
+updateReachBoxes(VisualBox, CollisionBox, DribbleSettings)
+if DribbleSettings.isEnabled then
+    startHeartbeat()
+end
